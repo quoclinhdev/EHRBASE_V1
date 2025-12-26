@@ -1,0 +1,239 @@
+package controller;
+
+import jakarta.servlet.RequestDispatcher;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.MultipartConfig;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.*;
+
+import util.DBConnection;
+
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.sql.*;
+import java.util.*;
+
+@WebServlet(urlPatterns = {"/BenhNhanServlet", "/init-data"}, loadOnStartup = 1)
+@MultipartConfig(maxFileSize = 16177215) // 16MB cho upload ảnh
+public class BenhNhanServlet extends HttpServlet {
+    private static final long serialVersionUID = 1L;
+
+    // Cấu trúc dữ liệu địa chỉ Việt Nam
+    private static List<String> provinces = new ArrayList<>();
+    private static Map<String, List<String>> districts = new HashMap<>();
+    private static Map<String, List<String>> wards = new HashMap<>(); // key = province + "|" + district
+
+    @Override
+    public void init() throws ServletException {
+        loadDiaChiFromExcel();
+    }
+
+    private void loadDiaChiFromExcel() {
+        try (InputStream is = getServletContext().getResourceAsStream("/WEB-INF/data/donvi_hanhchinh_vn.xlsx");
+             Workbook workbook = new XSSFWorkbook(is)) {
+
+            Sheet sheet = workbook.getSheetAt(0);
+            boolean firstRow = true;
+            int colProv = -1, colDist = -1, colWard = -1;
+
+            for (Row row : sheet) {
+                if (firstRow) {
+                    // Đọc header để tìm cột
+                    for (Cell cell : row) {
+                        String header = cell.getStringCellValue().trim();
+                        if (header.contains("Tên tỉnh") || header.contains("tỉnh/TP")) colProv = cell.getColumnIndex();
+                        if (header.contains("Quận huyện")) colDist = cell.getColumnIndex();
+                        if (header.contains("Phường/Xã")) colWard = cell.getColumnIndex();
+                    }
+                    firstRow = false;
+                    if (colProv == -1 || colDist == -1 || colWard == -1) {
+                        System.err.println("Không tìm thấy cột cần thiết trong Excel!");
+                        return;
+                    }
+                    continue;
+                }
+
+                String prov = getCellValue(row.getCell(colProv));
+                String dist = getCellValue(row.getCell(colDist));
+                String ward = getCellValue(row.getCell(colWard));
+
+                if (prov.isEmpty()) continue;
+
+                provinces.add(prov);
+                districts.computeIfAbsent(prov, k -> new ArrayList<>()).add(dist);
+                String key = prov + "|" + dist;
+                wards.computeIfAbsent(key, k -> new ArrayList<>()).add(ward);
+            }
+
+            // Sort và loại trùng
+            provinces = provinces.stream().distinct().sorted().toList();
+            districts.replaceAll((k, v) -> v.stream().distinct().sorted().toList());
+            wards.replaceAll((k, v) -> v.stream().distinct().sorted().toList());
+
+            System.out.println("Đã load dữ liệu địa chỉ Việt Nam thành công: " 
+                + provinces.size() + " tỉnh, " + districts.size() + " quận, " + wards.size() + " phường/xã");
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            System.err.println("Lỗi đọc file Excel địa chỉ: " + e.getMessage());
+        }
+    }
+
+    private String getCellValue(Cell cell) {
+        if (cell == null) return "";
+        return switch (cell.getCellType()) {
+            case STRING -> cell.getStringCellValue().trim();
+            case NUMERIC -> String.valueOf((long) cell.getNumericCellValue());
+            default -> "";
+        };
+    }
+
+    @Override
+    protected void doGet(HttpServletRequest request, HttpServletResponse response)
+            throws ServletException, IOException {
+        String action = request.getParameter("action");
+
+        // Luôn gửi danh sách tỉnh cho JSP
+        request.setAttribute("provinces", provinces);
+
+        if ("timkiem".equals(action)) {
+            timKiem(request, response);
+        } else if ("danhsachhen".equals(action)) {
+            danhSachHenHomNay(request, response);
+        } else if ("load-districts".equals(action)) {
+            loadDistrictsAjax(request, response);
+            return;
+        } else if ("load-wards".equals(action)) {
+            loadWardsAjax(request, response);
+            return;
+        } else {
+            forward(request, response, "tiepnhan.jsp");
+        }
+    }
+
+    private void loadDistrictsAjax(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        String province = request.getParameter("province");
+        List<String> list = districts.getOrDefault(province, new ArrayList<>());
+        response.setContentType("application/json");
+        response.getWriter().write(new com.google.gson.Gson().toJson(list));
+    }
+
+    private void loadWardsAjax(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        String province = request.getParameter("province");
+        String district = request.getParameter("district");
+        String key = province + "|" + district;
+        List<String> list = wards.getOrDefault(key, new ArrayList<>());
+        response.setContentType("application/json");
+        response.getWriter().write(new com.google.gson.Gson().toJson(list));
+    }
+
+    @Override
+    protected void doPost(HttpServletRequest request, HttpServletResponse response)
+            throws ServletException, IOException {
+        request.setCharacterEncoding("UTF-8");
+        String action = request.getParameter("action");
+
+        if ("dangky".equals(action)) {
+            dangKyBenhNhanMoi(request, response);
+        }
+    }
+
+    private void timKiem(HttpServletRequest request, HttpServletResponse response)
+            throws ServletException, IOException {
+        String keyword = request.getParameter("keyword");
+        List<BenhNhanDTO> list = new ArrayList<>();
+
+        String sql = "SELECT ma_benh_nhan, ma_ho_so_cu, ho_ten, ngay_sinh::text, gioi_tinh, cccd, sdt, ngay_dang_ky " +
+                     "FROM ext.benh_nhan " +
+                     "WHERE ho_ten ILIKE ? OR cccd ILIKE ? OR sdt ILIKE ? OR ma_ho_so_cu ILIKE ? " +
+                     "ORDER BY ngay_dang_ky DESC LIMIT 100";
+
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            String like = "%" + (keyword == null ? "" : keyword.trim()) + "%";
+            for (int i = 1; i <= 4; i++) ps.setString(i, like);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(new BenhNhanDTO(
+                        rs.getInt("ma_benh_nhan"),
+                        rs.getString("ma_ho_so_cu"),
+                        rs.getString("ho_ten"),
+                        rs.getString("ngay_sinh"),
+                        rs.getString("gioi_tinh"),
+                        rs.getString("cccd"),
+                        rs.getString("sdt"),
+                        rs.getTimestamp("ngay_dang_ky")
+                    ));
+                }
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+
+        request.setAttribute("danhSachBN", list);
+        request.setAttribute("keyword", keyword);
+        forward(request, response, "tiepnhan.jsp");
+    }
+
+    private void dangKyBenhNhanMoi(HttpServletRequest request, HttpServletResponse response)
+            throws ServletException, IOException {
+        try (Connection conn = DBConnection.getConnection()) {
+            String sql = "INSERT INTO ext.benh_nhan (" +
+                         "ho_ten, ngay_sinh, gioi_tinh, quoc_tich, dan_toc, cccd, " +
+                         "dia_chi_tinh, dia_chi_xa, dia_chi_chi_tiet, sdt, " +
+                         "ho_ten_nguoi_than, sdt_nguoi_than, tien_su_benh_ca_nhan, " +
+                         "tien_su_benh_gia_dinh, nguoi_tao_dang_ky, anh_ca_nhan) " +
+                         "VALUES (?, ?::date, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ma_benh_nhan";
+
+            PreparedStatement ps = conn.prepareStatement(sql);
+            ps.setString(1, request.getParameter("hoTen"));
+            ps.setString(2, request.getParameter("ngaySinh"));
+            ps.setString(3, request.getParameter("gioiTinh"));
+            ps.setString(4, request.getParameter("quocTich"));
+            ps.setString(5, request.getParameter("danToc"));
+            ps.setString(6, request.getParameter("cccd"));
+            ps.setString(7, request.getParameter("diaChiTinh"));   // Tỉnh từ select
+            ps.setString(8, request.getParameter("diaChiXa"));     // Phường/Xã từ select
+            ps.setString(9, request.getParameter("diaChiChiTiet"));
+            ps.setString(10, request.getParameter("sdt"));
+            ps.setString(11, request.getParameter("hoTenNguoiThan"));
+            ps.setString(12, request.getParameter("sdtNguoiThan"));
+            ps.setString(13, request.getParameter("tienSuBenhCaNhan"));
+            ps.setString(14, request.getParameter("tienSuBenhGiaDinh"));
+            Integer userId = (Integer) request.getSession().getAttribute("userId");
+            ps.setInt(15, userId != null ? userId : 1); // mặc định admin nếu null
+
+            Part filePart = request.getPart("anhCaNhan");
+            if (filePart != null && filePart.getSize() > 0) {
+                ps.setBinaryStream(16, filePart.getInputStream(), (int) filePart.getSize());
+            } else {
+                ps.setNull(16, Types.BINARY);
+            }
+
+            ps.executeQuery();
+            request.getSession().setAttribute("success", "Đăng ký bệnh nhân mới thành công!");
+        } catch (Exception e) {
+            e.printStackTrace();
+            request.getSession().setAttribute("error", "Lỗi khi đăng ký: " + e.getMessage());
+        }
+        response.sendRedirect("tiepnhan.jsp");
+    }
+
+    private void danhSachHenHomNay(HttpServletRequest request, HttpServletResponse response)
+            throws ServletException, IOException {
+        // (giữ nguyên code cũ của bạn)
+        // ...
+        forward(request, response, "tiepnhan.jsp");
+    }
+
+    private void forward(HttpServletRequest req, HttpServletResponse resp, String page)
+            throws ServletException, IOException {
+        RequestDispatcher rd = req.getRequestDispatcher(page);
+        rd.forward(req, resp);
+    }
+}

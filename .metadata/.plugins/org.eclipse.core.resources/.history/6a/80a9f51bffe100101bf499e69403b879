@@ -1,0 +1,53 @@
+package controller;
+
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.*;
+import util.DBConnection;
+
+import java.io.IOException;
+import java.sql.*;
+
+@WebServlet("/HenKhamServlet")
+public class HenKhamServlet extends HttpServlet {
+    private static final long serialVersionUID = 1L;
+
+    @Override
+    protected void doPost(HttpServletRequest request, HttpServletResponse response)
+            throws ServletException, IOException {
+        request.setCharacterEncoding("UTF-8");
+
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                 "INSERT INTO ext.hen_kham (" +
+                 "ma_benh_nhan, ngay_hen, thoi_gian_hen, ma_khoa, ma_bac_si, muc_dich_kham, " +
+                 "nhom_benh_nhan, bao_nhac, hinh_thuc, trang_thai) " +
+                 "VALUES (?, ?::date, ?::time, ?, ?, ?, ?, ?, ?, 'moi')")) {
+
+            ps.setInt(1, Integer.parseInt(request.getParameter("maBenhNhan")));
+            ps.setString(2, request.getParameter("ngayHen"));
+            String time = request.getParameter("thoiGianHen");
+            ps.setString(3, time != null && !time.isEmpty() ? time + ":00" : null);
+            ps.setInt(4, Integer.parseInt(request.getParameter("maKhoa")));
+            String maBS = request.getParameter("maBacSi");
+            if (maBS != null && !maBS.isEmpty()) ps.setInt(5, Integer.parseInt(maBS));
+            else ps.setNull(5, Types.INTEGER);
+            ps.setString(6, request.getParameter("mucDichKham"));
+            ps.setString(7, request.getParameter("nhomBenhNhan"));
+            ps.setBoolean(8, Boolean.parseBoolean(request.getParameter("baoNhac")));
+            ps.setString(9, request.getParameter("hinhThuc"));
+
+            int row = ps.executeUpdate();
+            if (row > 0) {
+                request.getSession().setAttribute("success", "Hẹn khám thành công!");
+            } else {
+                request.getSession().setAttribute("error", "Lỗi khi lưu hẹn khám!");
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            request.getSession().setAttribute("error", "Lỗi hệ thống: " + e.getMessage());
+        }
+
+        response.sendRedirect("tiepnhan.jsp");
+    }
+}

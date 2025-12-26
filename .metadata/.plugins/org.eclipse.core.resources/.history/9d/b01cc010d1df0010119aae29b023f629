@@ -1,0 +1,21 @@
+<%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Đăng nhập hệ thống</title>
+    <style>
+        body { font-family: Arial; text-align: center; margin-top: 100px; }
+        .error { color: red; }
+    </style>
+</head>
+<body>
+    <h2>Đăng nhập Quản lý Bệnh viện</h2>
+    <form action="LoginServlet" method="post">
+        Tên đăng nhập: <input type="text" name="username" required><br><br>
+        Mật khẩu: <input type="password" name="password" required><br><br>
+        <input type="submit" value="Đăng nhập">
+    </form>
+    <p class="error">${error}</p>
+</body>
+</html>

@@ -1,0 +1,309 @@
+<%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
+
+<%
+    if (session.getAttribute("hoTen") == null) {
+        response.sendRedirect("login.jsp");
+        return;
+    }
+%>
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Phân hệ Quản lý Tiếp nhận Bệnh nhân</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f9ff; }
+        h2, h3 { color: #0056b3; }
+        .container { max-width: 1300px; margin: auto; background: white; padding: 25px; border-radius: 10px; box-shadow: 0 0 15px rgba(0,0,0,0.1); }
+        .section { margin: 30px 0; padding: 20px; border: 1px solid #ddd; border-radius: 8px; background: #f9fdff; }
+        .form-row { display: flex; flex-wrap: wrap; gap: 20px; margin: 10px 0; }
+        .form-group { flex: 1; min-width: 280px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        input[type=text], input[type=date], input[type=time], input[type=file], select, textarea {
+            width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px;
+        }
+        input[type=submit], .btn {
+            padding: 10px 20px; background: #28a745; color: white; border: none; cursor: pointer; border-radius: 5px; margin-right: 10px;
+        }
+        .btn-warning { background: #ffc107; color: black; }
+        .btn-info { background: #17a2b8; }
+        .btn-danger { background: #dc3545; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th, td { border: 1px solid #ccc; padding: 10px; text-align: left; }
+        th { background: #0056b3; color: white; }
+        .hidden { display: none; }
+        .error { color: red; font-weight: bold; }
+        .success { color: green; font-weight: bold; }
+        .photo-preview { max-width: 150px; max-height: 150px; margin-top: 10px; border: 1px solid #ddd; }
+    </style>
+    <script>
+        function showForm(id) {
+            document.getElementById(id).classList.toggle('hidden');
+        }
+        function fillHenKham(ma, ten, ngaysinh, gioitinh) {
+            document.getElementById('hn_maBN').value = ma;
+            document.getElementById('hn_hoTen').value = ten;
+            document.getElementById('hn_ngaySinh').value = ngaysinh;
+            document.getElementById('hn_gioiTinh').value = gioitinh;
+            showForm('formHenKham');
+        }
+        function previewPhoto(input) {
+            if (input.files && input.files[0]) {
+                var reader = new FileReader();
+                reader.onload = function(e) {
+                    document.getElementById('photoPreview').src = e.target.result;
+                }
+                reader.readAsDataURL(input.files[0]);
+            }
+        }
+    </script>
+</head>
+<body>
+    <div class="container">
+        <h2>PHÂN HỆ QUẢN LÝ TIẾP NHẬN BỆNH NHÂN</h2>
+        <p>Xin chào: <strong><%= session.getAttribute("hoTen") %></strong> 
+           (<%= session.getAttribute("vaiTro") %>) | 
+           <a href="dashboard.jsp">Trang chủ</a> | 
+           <a href="LogoutServlet">Đăng xuất</a></p>
+
+        <!-- Thông báo -->
+        <c:if test="${not empty success}">
+            <p class="success">${success}</p>
+        </c:if>
+        <c:if test="${not empty error}">
+            <p class="error">${error}</p>
+        </c:if>
+
+        <!-- Tìm kiếm bệnh nhân -->
+        <div class="section">
+            <h3>Tìm kiếm bệnh nhân</h3>
+            <form action="BenhNhanServlet" method="get">
+                <input type="hidden" name="action" value="timkiem">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Từ khóa tìm kiếm</label>
+                        <input type="text" name="keyword" value="${keyword}" placeholder="Mã hồ sơ cũ, Họ tên, CCCD, SĐT, Ngày sinh">
+                    </div>
+                    <div style="align-self: end;">
+                        <input type="submit" value="Tìm kiếm">
+                    </div>
+                </div>
+            </form>
+
+            <button type="button" onclick="showForm('formDangKy')" class="btn">+ Đăng ký bệnh nhân mới</button>
+            <a href="BenhNhanServlet?action=danhsachhen" class="btn btn-info">Xem danh sách hẹn khám hôm nay</a>
+        </div>
+
+        <!-- Kết quả tìm kiếm -->
+        <c:if test="${not empty danhSachBN}">
+            <div class="section">
+                <h3>Kết quả tìm kiếm (${danhSachBN.size()} bệnh nhân)</h3>
+                <table>
+                    <tr>
+                        <th>Mã BN</th>
+                        <th>Mã cũ</th>
+                        <th>Họ tên</th>
+                        <th>Ngày sinh</th>
+                        <th>Giới tính</th>
+                        <th>SĐT</th>
+                        <th>Ngày đăng ký</th>
+                        <th>Thao tác</th>
+                    </tr>
+                    <c:forEach items="${danhSachBN}" var="bn">
+                        <tr>
+                            <td>${bn.maBenhNhan}</td>
+                            <td>${bn.maHoSoCu}</td>
+                            <td>${bn.hoTen}</td>
+                            <td>${bn.ngaySinh}</td>
+                            <td>${bn.gioiTinh}</td>
+                            <td>${bn.sdt}</td>
+                            <td><fmt:formatDate value="${bn.ngayDangKy}" pattern="dd/MM/yyyy HH:mm"/></td>
+                            <td>
+                                <button type="button" onclick="fillHenKham('${bn.maBenhNhan}','${bn.hoTen}','${bn.ngaySinh}','${bn.gioiTinh}')" class="btn btn-warning">Hẹn khám</button>
+                                <a href="BenhNhanServlet?action=chitiet&maBN=${bn.maBenhNhan}" class="btn btn-info">Chi tiết</a>
+                            </td>
+                        </tr>
+                    </c:forEach>
+                </table>
+            </div>
+        </c:if>
+
+        <!-- Danh sách hẹn khám hôm nay -->
+        <c:if test="${not empty danhSachHen}">
+            <div class="section">
+                <h3>Danh sách hẹn khám hôm nay (${danhSachHen.size()} cuộc hẹn)</h3>
+                <table>
+                    <tr>
+                        <th>Ngày/giờ</th>
+                        <th>Bệnh nhân</th>
+                        <th>Khoa</th>
+                        <th>Bác sĩ</th>
+                        <th>Mục đích</th>
+                        <th>Trạng thái</th>
+                        <th>Thao tác</th>
+                    </tr>
+                    <c:forEach items="${danhSachHen}" var="hk">
+                        <tr>
+                            <td><fmt:formatDate value="${hk.ngayHen}" pattern="dd/MM/yyyy"/> ${hk.thoiGianHen}</td>
+                            <td>${hk.hoTen} (${hk.ngaySinh}, ${hk.gioiTinh})</td>
+                            <td>${hk.tenKhoa}</td>
+                            <td>${hk.tenBacSi}</td>
+                            <td>${hk.mucDichKham}</td>
+                            <td>${hk.trangThai}</td>
+                            <td>
+                                <a href="TiepNhanServlet?action=nhan&maHen=${hk.maCuocHen}" class="btn">Nhận bệnh</a>
+                                <a href="HenKhamServlet?action=huy&maHen=${hk.maCuocHen}" class="btn btn-danger">Hủy</a>
+                            </td>
+                        </tr>
+                    </c:forEach>
+                </table>
+            </div>
+        </c:if>
+
+        <!-- Form đăng ký bệnh nhân mới -->
+        <div id="formDangKy" class="section hidden">
+            <h3>Đăng ký bệnh nhân mới</h3>
+            <form action="BenhNhanServlet" method="post" enctype="multipart/form-data">
+                <input type="hidden" name="action" value="dangky">
+                <input type="hidden" name="nguoiTao" value="<%= session.getAttribute("userId") %>">
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Họ và tên *</label>
+                        <input type="text" name="hoTen" required>
+                        
+                        <label>Ngày sinh</label>
+                        <input type="date" name="ngaySinh">
+                        
+                        <label>Giới tính</label>
+                        <select name="gioiTinh">
+                            <option value="Nam">Nam</option>
+                            <option value="Nữ">Nữ</option>
+                            <option value="Khác">Khác</option>
+                        </select>
+                        
+                        <label>CCCD</label>
+                        <input type="text" name="cccd">
+                        
+                        <label>Số điện thoại</label>
+                        <input type="text" name="sdt">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Quốc tịch</label>
+                        <input type="text" name="quocTich" value="Việt Nam">
+                        
+                        <label>Dân tộc</label>
+                        <input type="text" name="danToc" value="Kinh">
+                        
+                        <label>Địa chỉ chi tiết</label>
+                        <input type="text" name="diaChiChiTiet">
+                        
+                        <label>Tỉnh/Thành phố</label>
+                        <input type="text" name="diaChiTinh">
+                        
+                        <label>Quận/Huyện/Xã</label>
+                        <input type="text" name="diaChiXa">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Họ tên người báo tin</label>
+                        <input type="text" name="hoTenNguoiThan">
+                        
+                        <label>SĐT người báo tin</label>
+                        <input type="text" name="sdtNguoiThan">
+                        
+                        <label>Tiền sử bệnh cá nhân</label>
+                        <textarea name="tienSuBenhCaNhan" rows="3"></textarea>
+                        
+                        <label>Tiền sử bệnh gia đình</label>
+                        <textarea name="tienSuBenhGiaDinh" rows="3"></textarea>
+                        
+                        <label>Ảnh cá nhân</label>
+                        <input type="file" name="anhCaNhan" accept="image/*" onchange="previewPhoto(this)">
+                        <img id="photoPreview" class="photo-preview" src="" alt="Preview" style="display:none;">
+                    </div>
+                </div>
+                
+                <input type="submit" value="Đăng ký bệnh nhân mới">
+                <button type="button" onclick="showForm('formDangKy')">Hủy</button>
+            </form>
+        </div>
+
+        <!-- Form hẹn khám -->
+        <div id="formHenKham" class="section hidden">
+            <h3>Hẹn khám cho bệnh nhân</h3>
+            <form action="HenKhamServlet" method="post">
+                <input type="hidden" name="action" value="tao">
+                <input type="hidden" name="maBenhNhan" id="hn_maBN">
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Mã bệnh nhân</label>
+                        <input type="text" id="hn_maBN" readonly style="background:#eee;">
+                        
+                        <label>Họ và tên</label>
+                        <input type="text" id="hn_hoTen" readonly style="background:#eee;">
+                        
+                        <label>Ngày sinh</label>
+                        <input type="text" id="hn_ngaySinh" readonly style="background:#eee;">
+                        
+                        <label>Giới tính</label>
+                        <input type="text" id="hn_gioiTinh" readonly style="background:#eee;">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>Ngày hẹn *</label>
+                        <input type="date" name="ngayHen" required>
+                        
+                        <label>Thời gian hẹn</label>
+                        <input type="time" name="thoiGianHen">
+                        
+                        <label>Khoa *</label>
+                        <select name="maKhoa" required>
+                            <c:forEach items="${danhSachKhoa}" var="k">
+                                <option value="${k.maKhoa}">${k.tenKhoa}</option>
+                            </c:forEach>
+                        </select>
+                        
+                        <label>Bác sĩ điều trị</label>
+                        <select name="maBacSi">
+                            <option value="">-- Chọn bác sĩ --</option>
+                            <c:forEach items="${danhSachBacSi}" var="bs">
+                                <option value="${bs.maNhanVien}">${bs.hoTen}</option>
+                            </c:forEach>
+                        </select>
+                        
+                        <label>Mục đích khám</label>
+                        <input type="text" name="mucDichKham">
+                        
+                        <label>Nhóm bệnh nhân</label>
+                        <select name="nhomBenhNhan">
+                            <option>Thường</option>
+                            <option>Người già</option>
+                            <option>Người tàn tật</option>
+                            <option>Phụ nữ mang thai</option>
+                            <option>Trẻ dưới 1 tuổi</option>
+                        </select>
+                        
+                        <label>Báo nhắc bệnh nhân</label>
+                        <select name="baoNhac">
+                            <option value="true">Có</option>
+                            <option value="false" selected>Không</option>
+                        </select>
+                        
+                        <label>Hình thức khám</label>
+                        <select name="hinhThuc">
+                            <option>Ngoại trú</option>
+                            <option>Nội trú</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <input type="submit" value="Lưu hẹn khám">
+                <button type="button" onclick="showForm('formHenKham')">Hủy</button>
+            </form>
+        </div>
+    </div>
+</body>
+</html>
